@@ -308,18 +308,27 @@ export const tryGc = (tr, idset, gcFilter) => {
 }
 
 /**
+ * A concurrent insert can still depend on the formats around deleted content.
+ * @param {Transaction} transaction
+ * @param {Item} item
+ */
+const isFormattingBoundary = (transaction, item) =>
+  (item.countable || item.content.getRef() === 1) &&
+  (!item.deleted || !transaction.local || !transaction.insertSet.hasId(item.id))
+
+/**
  * @param {Transaction} transaction
  * @param {Item | null} item
  */
 export const cleanupContextlessFormattingGap = (transaction, item) => {
   if (!transaction.doc.cleanupFormatting) return 0
   // iterate until item.right is null or content
-  while (item && item.right && (item.right.deleted || !item.right.countable)) {
+  while (item && item.right && !isFormattingBoundary(transaction, item.right)) {
     item = item.right
   }
   const attrs = new Set()
   // iterate back until a content item is found
-  while (item && (item.deleted || !item.countable)) {
+  while (item && !isFormattingBoundary(transaction, item)) {
     if (!item.deleted && item.content.getRef() === 6) { // is a ContentFormat
       const key = /** @type {ContentFormat} */ (item.content).key
       if (attrs.has(key)) {
@@ -371,7 +380,7 @@ export const cleanupFormattingGap = (transaction, start, curr, startFormats, cur
    * @type {Map<string,ContentFormat>}
    */
   const endFormats = map.create()
-  while (end && (!end.countable || end.deleted)) {
+  while (end && !isFormattingBoundary(transaction, end)) {
     if (!end.deleted && end.content.getRef() === 6) {
       const cf = /** @type {ContentFormat} */ (end.content)
       endFormats.set(cf.key, cf)

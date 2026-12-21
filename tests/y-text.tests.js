@@ -1562,23 +1562,58 @@ export const testToDeltaEmbedNoAttributes = tc => {
 /**
  * @param {t.TestCase} tc
  */
-export const testFormattingRemoved = tc => {
-  const { text0 } = init(tc, { users: 1 })
-  text0.insert(0, 'ab', { bold: true })
-  text0.delete(0, 2)
-  // @ts-ignore
+export const testFormattingRemovedInSameTransaction = tc => {
+  const { text0, users } = init(tc, { users: 1 })
+  users[0].transact(() => {
+    text0.insert(0, 'ab', { bold: true })
+    text0.delete(0, 2)
+  })
   t.assert(Y.getNodeChildren(text0).length === 1)
 }
 
 /**
  * @param {t.TestCase} tc
  */
-export const testFormattingRemovedInMidText = tc => {
+export const testDeleteConcurrentWithFormattedInsert = tc => {
+  const { text0, text1, testConnector } = init(tc, { users: 2 })
+  text0.insert(0, 'wv')
+  text0.insert(2, 'b', { bold: true })
+  testConnector.flushAllMessages()
+  text0.delete(2, 1)
+  text1.insert(3, 'z', { bold: true })
+  testConnector.flushAllMessages()
+  const expected = delta.create().insert('wv').insert('z', { bold: true }).done()
+  t.compare(text0.toDelta(), expected)
+  t.compare(text1.toDelta(), expected)
+}
+
+export const testDelayedFormattedInsertAfterReload = () => {
+  const a = new Y.Doc()
+  const b = new Y.Doc()
+  const c = new Y.Doc()
+  a.get('text').insert(0, 'b', { bold: true })
+  const initial = Y.encodeStateAsUpdate(a)
+  Y.applyUpdate(b, initial)
+  Y.applyUpdate(c, initial)
+  a.get('text').delete(0, 1)
+  b.get('text').insert(1, 'z', { bold: true })
+  Y.applyUpdate(c, Y.encodeStateAsUpdate(a))
+  const reloaded = new Y.Doc()
+  Y.applyUpdate(reloaded, Y.encodeStateAsUpdate(c))
+  Y.applyUpdate(reloaded, Y.encodeStateAsUpdate(b))
+  t.compare(reloaded.get('text').toDelta(), delta.create().insert('z', { bold: true }).done())
+}
+
+/**
+ * @param {t.TestCase} tc
+ */
+export const testPlainInsertAfterFormattedDelete = tc => {
   const { text0 } = init(tc, { users: 1 })
   text0.insert(0, '1234')
   text0.insert(2, 'ab', { bold: true })
   text0.delete(2, 2)
-  t.assert(Y.getNodeChildren(text0).length === 3)
+  text0.insert(2, 'z')
+  t.compare(text0.toDelta(), delta.create().insert('12z34').done())
 }
 
 /**
